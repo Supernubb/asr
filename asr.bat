@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # === КОНФИГУРАЦИЯ ПО УМОЛЧАНИЮ ===
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DEFAULT_MY_NAME = "Спикер 1"
 DEFAULT_OTHER_NAME = "Спикер 2"
 DEFAULT_GROUP_NAME = "Собеседники"
@@ -854,16 +854,15 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
         status_cr = GREEN("[OK]") if crispasr else RED("[НЕТ]")
         status_md = GREEN(model.name) if model else RED("[НЕТ]")
 
-        print(CYAN("=" * 68))
+        print(CYAN("=" * 74))
         print(BOLD(f"  ASR v{VERSION} — Automatic Speech Recognition   (CrispASR / GigaAM)"))
-        print(CYAN("=" * 68))
+        print(CYAN("=" * 74))
         if state.media:
             n_tr = f"  ({len(state.cached_streams)} аудиодорож.)" if state.cached_streams else ""
             print(f"  Файл:        {BOLD(str(state.media))}{DIM(n_tr)}")
         else:
             print(f"  Файл:        {YELLOW('не выбран (нажми C и перетащи медиафайл)')}")
-        print(f"  Инструменты: ffmpeg {status_ff} | crispasr {status_cr}")
-        print(f"  Модель:      {status_md}")
+        print(f"  Инструменты: ffmpeg {status_ff} | crispasr {status_cr} | {status_md}")
         if not state.tracks_explicit and len(state.cached_streams) == 1:
             tracks_str = f"1={DEFAULT_OTHER_NAME}" + (YELLOW(" [диар.]") if state.diarize_tracks else "") + DIM(" (авто)")
         else:
@@ -876,7 +875,7 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
             for line in notice.splitlines():
                 print(YELLOW(f"  >> {line}"))
             notice = ""
-        print(DIM("-" * 68))
+        print(DIM("-" * 74))
 
         flag_on = GREEN("[ВКЛ ]")
         flag_off = DIM("[ВЫКЛ]")
@@ -888,28 +887,22 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
         clean_hint = DIM(" (только 1 .txt)") if state.clean_work else DIM(" (оставит _work\\*.srt)")
 
         print(f"  {BOLD(GREEN('1.'))} Запустить расшифровку")
-        print()
         print(DIM("  :: СПИКЕРЫ И ДОРОЖКИ"))
         print(f"  2. Пресет 1x1 (2 дорожки)      {DIM('(дорожка 2 и 3, без диаризации)')}")
         print(f"  3. Пресет групповой            {DIM('(с диаризацией спикеров)')}")
         print("  4. Настроить дорожки / имена / кол-во спикеров вручную")
-        print()
         print(DIM("  :: ОПЦИИ"))
         print(f"  5. Таймкоды [HH:MM:SS]         {flag_off if state.no_times else flag_on}")
         print(f"  6. Склейка фраз одного спикера {flag_off if state.no_merge else flag_on}")
         print(f"  7. Также сохранить общий .srt  {flag_on if state.write_srt else flag_off}")
         print(f"  8. Очищать _work и врем. файлы {flag_on if state.clean_work else flag_off}{clean_hint}")
         print(f"  9. Метод диаризации            {CYAN(f'[{diar_info}]')}")
-        print()
         print(DIM("  :: УТИЛИТЫ И СПРАВКА"))
-        print("  A. Показать аудиодорожки файла (ffprobe)")
-        print(f"  B. Пересобрать .txt из .srt    {DIM('(нужен пункт 8 = ВЫКЛ)')}")
-        print("  C. Выбрать / сменить медиафайл")
-        print("  D. Показать точную CLI-команду (dry-run)")
-        print("  E. Открыть папку с результатом")
-        print("  H. Справка / README (форматы и все флаги CLI)")
+        print(f"  A. Дорожки файла (ffprobe)     D. CLI-команда и dry-run")
+        print(f"  B. Пересобрать .txt {DIM('(8=ВЫКЛ)')}   E. Открыть папку с результатом")
+        print(f"  C. Выбрать / сменить файл      H. Справка / README (флаги CLI)")
         print("  0. Выход")
-        print(CYAN("=" * 68))
+        print(CYAN("=" * 74))
 
         try:
             choice = input("  Выбор (M = обновить, 0 = выход): ").strip().lower()
