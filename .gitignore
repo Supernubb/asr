@@ -1,0 +1,8 @@
+*.mkv
+*.mp4
+*.mov
+*.wav
+*.srt
+*_transcript.txt
+*_work/
+__pycache__/
