@@ -27,50 +27,67 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# === ДЕФОЛТЫ (можно поправить под себя прямо здесь) ===
-VERSION = "2.1"
-DEFAULT_MY_NAME = "Владимир"
-DEFAULT_OTHER_NAME = "Собеседник"
-DEFAULT_GROUP_NAME = "Коллеги"
+# === КОНФИГУРАЦИЯ ПО УМОЛЧАНИЮ ===
+VERSION = "1.0.0"
+DEFAULT_MY_NAME = "Спикер 1"
+DEFAULT_OTHER_NAME = "Спикер 2"
+DEFAULT_GROUP_NAME = "Собеседники"
 DEFAULT_LANG = "ru"
-DEFAULT_CLEAN_WORK = True  # True = удалять всё временное (включая _work), оставлять чисто 1 .txt
-DEFAULT_SE_DIR: str | None = None  # для Portable Subtitle Edit, напр. r"C:\Tools\SubtitleEdit"
+DEFAULT_CLEAN_WORK = True  # True = удалять все временные файлы/папки, оставлять только .txt
+DEFAULT_SE_DIR: str | None = None  # путь для Portable Subtitle Edit, напр. r"C:\Tools\SubtitleEdit"
 
-# Универсальные слова для возврата в главное меню из любого шага
+# Поддерживаемые медиаконтейнеры (FFmpeg)
+VIDEO_EXTS = {
+    ".mkv", ".mp4", ".mov", ".webm", ".avi", ".flv",
+    ".wmv", ".m4v", ".ts", ".m2ts", ".mts", ".mpg", ".mpeg", ".3gp", ".ogv",
+}
+AUDIO_EXTS = {
+    ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".oga",
+    ".opus", ".aac", ".wma", ".aiff", ".aif", ".alac", ".mp2", ".amr", ".mka",
+}
+SUPPORTED_EXTS = VIDEO_EXTS | AUDIO_EXTS
+
+# Универсальные команды возврата в главное меню из любого шага
 BACK_TOKENS = {"m", "back", "menu", "меню", "назад"}
 
 # === ВСТРОЕННЫЙ README / СПРАВКА (кнопка H в меню или -h в CLI) ===
-README_TEXT = """
-OBS -> TRANSCRIPT v2.1 (1 файл: Launcher + Drag&Drop + Меню + CLI + README)
-OBS = Open Broadcaster Software | ASR = Automatic Speech Recognition
-Пайплайн: OBS .mkv -> WAV (16 kHz mono) -> CrispASR (GigaAM-v4) -> _transcript.txt
+README_TEXT = f"""
+ASR v{VERSION} — Automatic Speech Recognition (1 файл: Launcher + Drag&Drop + Меню + CLI)
+Пайплайн: Видео/Аудио -> WAV (16 kHz mono) -> CrispASR (GigaAM-v4) -> _transcript.txt
+
+ПОДДЕРЖИВАЕМЫЕ ФОРМАТЫ:
+  Видео: {', '.join(sorted(VIDEO_EXTS))}
+  Аудио: {', '.join(sorted(AUDIO_EXTS))}
+  (для нестандартного расширения, которое понимает FFmpeg: --allow-any-ext)
 
 ЗАПУСК:
-  1) Двойной клик по obs_asr.bat         -> меню (перетащи .mkv в окно)
-  2) Перетащить .mkv на иконку .bat      -> меню сразу с загруженным файлом
+  1) Двойной клик по asr.bat             -> меню (перетащи файл в окно)
+  2) Перетащить медиафайл на asr.bat     -> меню сразу с загруженным файлом
   3) CLI без меню:
-     obs_asr.bat "D:\\Videos\\call.mkv" --tracks 2=Владимир 3=Алексей
-     obs_asr.bat "D:\\Videos\\daily.mkv" --tracks 2=Владимир 3=Коллеги --diarize-tracks 3
-     obs_asr.bat "D:\\Videos\\daily.mkv" --tracks 2=Владимир 3=Коллеги --diarize-tracks 3 --diarize-method foxnose --num-speakers 3
-     obs_asr.bat "D:\\Videos\\call.mkv" --tracks 2=Владимир 3=Алексей --keep-work
-     obs_asr.bat "D:\\Videos\\call.mkv" --tracks 2=Владимир 3=Мария --skip-asr --no-times
+     asr.bat "D:\\Media\\call.mkv" --tracks 2=Алексей 3=Мария
+     asr.bat "D:\\Media\\podcast.mp3"
+     asr.bat "D:\\Media\\daily.mkv" --tracks 2=Я 3=Коллеги --diarize-tracks 3
+     asr.bat "D:\\Media\\daily.mkv" --tracks 2=Я 3=Коллеги --diarize-tracks 3 --diarize-method foxnose --num-speakers 3
+     asr.bat "D:\\Media\\call.mkv" --tracks 2=Я 3=Коллега --keep-work
+     asr.bat "D:\\Media\\call.mkv" --tracks 2=Я 3=Иван --skip-asr --no-times
 
 ВСЕ ФЛАГИ CLI:
-  video                 Путь к видео (.mkv, .mp4, .mov и т. д.)
-  --tracks N=NAME ...   Дорожки (с 1, как в OBS). По умолч.: 2=Владимир 3=Собеседник
-  --diarize-tracks ...  Номера дорожек для диаризации (напр. --diarize-tracks 3)
+  media                 Путь к видео- или аудиофайлу
+  --tracks N=NAME ...   Дорожки (нумерация с 1). Если в файле 1 дорожка — выбирается сама
+  --diarize-tracks ...  Номера дорожек для диаризации (напр. --diarize-tracks 3 или 1)
   --diarize-method      sortformer (по умолч., до 8, overlap-aware) | foxnose (WeSpeaker)
   --num-speakers N      Точное число спикеров (передаётся только для foxnose)
   --lang CODE           Язык для CrispASR (по умолч.: ru)
-  -o, --output PATH     Путь к итоговому .txt (по умолч.: <видео>_transcript.txt)
-  --work-dir PATH       Своя папка для .wav / .srt (по умолч.: %TEMP%, при --keep-work: <видео>_work)
+  -o, --output PATH     Путь к итоговому .txt (по умолч.: <файл>_transcript.txt)
+  --work-dir PATH       Своя папка для .wav / .srt (по умолч.: %TEMP%, при --keep-work: <файл>_work)
   --clean-work          Очищать всё временное, оставить только 1 .txt (ВКЛ по умолч.)
-  --keep-work           Сохранить <видео>_work\\trackN.srt (для быстрого --skip-asr)
+  --keep-work           Сохранить <файл>_work\\trackN.srt (для быстрого --skip-asr)
   --keep-wav            Сохранить также .wav (автоматически включает --keep-work)
-  --write-srt           Дополнительно сохранить склеенный <видео>_merged.srt
+  --write-srt           Дополнительно сохранить склеенный <файл>_merged.srt
   --no-times            Убрать таймкоды [HH:MM:SS] из .txt
   --no-merge            Не склеивать подряд идущие фразы одного спикера
-  --list-tracks         Показать аудиодорожки .mkv (ffprobe) и выйти
+  --allow-any-ext       Разрешить любое расширение файла (передать напрямую в FFmpeg)
+  --list-tracks         Показать аудиодорожки файла (ffprobe) и выйти
   --dry-run             Показать команды ffmpeg/crispasr без запуска
   --skip-extract        Пропустить ffmpeg (взять готовые trackN.wav)
   --skip-asr            Пересобрать .txt из готовых trackN.srt (нужен предыдущий --keep-work)
@@ -80,15 +97,11 @@ OBS = Open Broadcaster Software | ASR = Automatic Speech Recognition
   --crispasr PATH       Явный путь к crispasr.exe
   --ffmpeg PATH         Явный путь к ffmpeg.exe
   --ffprobe PATH        Явный путь к ffprobe.exe
+  --version             Показать версию и выйти
 
 НАВИГАЦИЯ В МЕНЮ:
   Из любого подменю/вопроса: M (или Ctrl+C) — мгновенный возврат в главное меню.
   Выход из программы: 0 (или Q) в главном меню.
-
-НУМЕРАЦИЯ ДОРОЖЕК:
-  OBS дорожка 1 = ffmpeg 0:a:0 (обычно общий микс)
-  OBS дорожка 2 = ffmpeg 0:a:1 (обычно твой микрофон)
-  OBS дорожка 3 = ffmpeg 0:a:2 (обычно собеседники)
 """.strip()
 
 try:
@@ -138,10 +151,11 @@ class BackToMenu(Exception):
 
 @dataclass
 class JobState:
-    video: Path | None = None
+    media: Path | None = None
     tracks: list[tuple[int, str]] = field(
         default_factory=lambda: [(2, DEFAULT_MY_NAME), (3, DEFAULT_OTHER_NAME)]
     )
+    tracks_explicit: bool = False
     diarize_tracks: list[int] = field(default_factory=list)
     diarize_method: str = "sortformer"
     num_speakers: int | None = None
@@ -158,6 +172,7 @@ class JobState:
     no_times: bool = False
     no_merge: bool = False
     keep_wav: bool = False
+    allow_any_ext: bool = False
     skip_extract: bool = False
     skip_asr: bool = False
     last_output: Path | None = None
@@ -226,6 +241,24 @@ def clean_dragged_path(raw: str) -> Path:
     while len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
         s = s[1:-1].strip()
     return Path(s).expanduser()
+
+
+def is_supported_media(path: Path, allow_any_ext: bool = False) -> bool:
+    if not path.is_file():
+        return False
+    if allow_any_ext:
+        return True
+    return path.suffix.lower() in SUPPORTED_EXTS
+
+
+def format_unsupported_ext_msg(path: Path) -> str:
+    ext = path.suffix.lower() or "(без расширения)"
+    return (
+        f"Неподдерживаемый формат файла: {ext}\n"
+        f"  Видео: {', '.join(sorted(VIDEO_EXTS))}\n"
+        f"  Аудио: {', '.join(sorted(AUDIO_EXTS))}\n"
+        f"  Если FFmpeg точно умеет этот формат — передай флаг --allow-any-ext."
+    )
 
 
 def find_se_dirs(explicit_dir: str | None) -> list[Path]:
@@ -298,7 +331,7 @@ def resolve_tools(state: JobState) -> tuple[list[Path], Path | None, Path | None
 def parse_track_spec(spec: str) -> tuple[int, str]:
     if "=" not in spec:
         raise argparse.ArgumentTypeError(
-            f"Неверный формат дорожки '{spec}'. Используй НОМЕР=ИМЯ, например: 2=Владимир"
+            f"Неверный формат дорожки '{spec}'. Используй НОМЕР=ИМЯ, например: 2=Алексей"
         )
     num_str, name = spec.split("=", 1)
     try:
@@ -306,7 +339,7 @@ def parse_track_spec(spec: str) -> tuple[int, str]:
     except ValueError as e:
         raise argparse.ArgumentTypeError(f"Номер дорожки должен быть числом: '{spec}'") from e
     if num < 1:
-        raise argparse.ArgumentTypeError(f"Номер дорожки начинается с 1 (как в OBS): '{spec}'")
+        raise argparse.ArgumentTypeError(f"Номер дорожки начинается с 1: '{spec}'")
     name = name.strip()
     if not name:
         raise argparse.ArgumentTypeError(f"Имя спикера не может быть пустым: '{spec}'")
@@ -326,14 +359,14 @@ def run_cmd(cmd: list[str], cwd: Path | None = None, dry_run: bool = False) -> N
         raise RuntimeError(f"Команда завершилась с кодом {proc.returncode}")
 
 
-def probe_audio_streams(ffprobe: Path, video: Path) -> list[dict]:
+def probe_audio_streams(ffprobe: Path, media: Path) -> list[dict]:
     cmd = [
         str(ffprobe),
         "-v", "error",
         "-select_streams", "a",
         "-show_entries", "stream=index,codec_name,channels,sample_rate:stream_tags=title",
         "-of", "json",
-        str(video),
+        str(media),
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
@@ -341,12 +374,12 @@ def probe_audio_streams(ffprobe: Path, video: Path) -> list[dict]:
     return (json.loads(proc.stdout or "{}")).get("streams", [])
 
 
-def print_streams(streams: list[dict], video_name: str) -> None:
-    print(BOLD(f"Аудиодорожки в {video_name}:"))
+def print_streams(streams: list[dict], media_name: str) -> None:
+    print(BOLD(f"Аудиодорожки в {media_name}:"))
     for i, st in enumerate(streams, start=1):
         title = st.get("tags", {}).get("title", "-")
         print(
-            f"  OBS дорожка {CYAN(str(i))} (ffmpeg 0:a:{i - 1}): "
+            f"  Дорожка {CYAN(str(i))} (ffmpeg 0:a:{i - 1}): "
             f"codec={st.get('codec_name')} ch={st.get('channels')} "
             f"rate={st.get('sample_rate')} title='{title}'"
         )
@@ -402,8 +435,8 @@ def parse_srt(path: Path, default_speaker: str) -> list[tuple[int, int, str, str
 
 def build_cli_preview(state: JobState) -> str:
     parts = [f'"{Path(__file__).name}"']
-    if state.video:
-        parts.append(f'"{state.video}"')
+    if state.media:
+        parts.append(f'"{state.media}"')
     parts.append("--tracks")
     for n, name in state.tracks:
         parts.append(f'{n}="{name}"' if " " in name else f"{n}={name}")
@@ -419,6 +452,8 @@ def build_cli_preview(state: JobState) -> str:
         parts.append("--no-merge")
     if state.write_srt:
         parts.append("--write-srt")
+    if state.allow_any_ext:
+        parts.append("--allow-any-ext")
     if not state.clean_work:
         parts.append("--keep-wav" if state.keep_wav else "--keep-work")
     if state.skip_asr:
@@ -436,7 +471,9 @@ def build_cli_preview(state: JobState) -> str:
 
 def _execute_steps(
     state: JobState,
-    video: Path,
+    active_tracks: list[tuple[int, str]],
+    active_diarize: list[int],
+    media: Path,
     work_dir: Path,
     out_txt: Path,
     out_srt: Path,
@@ -449,11 +486,11 @@ def _execute_steps(
     skip_asr: bool,
     dry_run: bool,
 ) -> tuple[dict[int, Path], dict[int, Path]]:
-    wav_paths = {n: work_dir / f"track{n}.wav" for n, _ in state.tracks}
+    wav_paths = {n: work_dir / f"track{n}.wav" for n, _ in active_tracks}
     if not skip_extract:
         print(CYAN("--- [1/3] Извлечение аудиодорожек (ffmpeg) ---"))
-        cmd = [str(ffmpeg), "-y", "-hide_banner", "-i", str(video)]
-        for track_num, _ in state.tracks:
+        cmd = [str(ffmpeg), "-y", "-hide_banner", "-i", str(media)]
+        for track_num, _ in active_tracks:
             cmd += [
                 "-map", f"0:a:{track_num - 1}",
                 "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
@@ -464,14 +501,14 @@ def _execute_steps(
     else:
         print(DIM("--- [1/3] Извлечение пропущено ---"))
 
-    srt_paths = {n: work_dir / f"track{n}.srt" for n, _ in state.tracks}
+    srt_paths = {n: work_dir / f"track{n}.srt" for n, _ in active_tracks}
     vad_model = find_optional_file(se_dirs, ["*silero*.bin", "*silero*.gguf", "*firered*vad*.gguf"])
     sortformer_model = find_optional_file(se_dirs, ["*sortformer*.gguf", "*nemotron*diar*.gguf"])
-    diarize_set = set(state.diarize_tracks)
+    diarize_set = set(active_diarize)
 
     if not skip_asr:
         print(CYAN("--- [2/3] Расшифровка дорожек (CrispASR) ---"))
-        for track_num, speaker_name in state.tracks:
+        for track_num, speaker_name in active_tracks:
             wav = wav_paths[track_num]
             out_base = work_dir / f"track{track_num}"
             if not dry_run and not wav.is_file():
@@ -511,14 +548,14 @@ def _execute_steps(
         return wav_paths, srt_paths
 
     all_entries: list[tuple[int, int, str, str]] = []
-    for track_num, speaker_name in state.tracks:
+    for track_num, speaker_name in active_tracks:
         srt = srt_paths[track_num]
         if not srt.is_file():
             hint = (
                 "При включённом пункте 8 (очистка _work) файлы .srt не сохраняются — "
                 "выключи пункт 8 (или передай --keep-work) перед расшифровкой."
                 if skip_asr
-                else "Если в пути есть кириллица и crispasr не смог его открыть, задай --work-dir C:\\Temp\\obs_work."
+                else "Если в пути есть кириллица и crispasr не смог его открыть, задай --work-dir C:\\Temp\\asr_work."
             )
             raise RuntimeError(f"Не найден файл субтитров: {srt}\n{hint}")
         all_entries.extend(parse_srt(srt, speaker_name))
@@ -555,28 +592,44 @@ def _execute_steps(
 
 
 def run_pipeline(state: JobState, dry_run: bool = False, skip_asr_override: bool = False) -> None:
-    if state.video is None:
-        raise RuntimeError("Файл видео не выбран.")
-    video = state.video.expanduser().resolve()
+    if state.media is None:
+        raise RuntimeError("Медиафайл не выбран.")
+    media = state.media.expanduser().resolve()
     skip_asr = state.skip_asr or skip_asr_override
     skip_extract = state.skip_extract or skip_asr
 
-    if not video.is_file() and not (skip_asr and state.work_dir):
-        raise RuntimeError(f"Файл не найден: {video}")
+    if not media.exists() and not (skip_asr and state.work_dir):
+        raise RuntimeError(f"Файл не найден: {media}")
+    if media.exists():
+        if media.is_dir():
+            raise RuntimeError(f"Указана папка вместо файла: {media}")
+        if not is_supported_media(media, allow_any_ext=state.allow_any_ext):
+            raise RuntimeError(format_unsupported_ext_msg(media))
 
     se_dirs, ffmpeg, ffprobe, crispasr, model = resolve_tools(state)
-    out_txt = (state.output.expanduser() if state.output else video.parent / f"{video.stem}_transcript.txt").resolve()
-    out_srt = out_txt.with_name(f"{video.stem}_merged.srt")
+    out_txt = (state.output.expanduser() if state.output else media.parent / f"{media.stem}_transcript.txt").resolve()
+    out_srt = out_txt.with_name(f"{media.stem}_merged.srt")
+
+    active_tracks = list(state.tracks)
+    active_diarize = list(state.diarize_tracks)
 
     if not skip_extract:
         if not ffmpeg or not ffprobe:
             raise RuntimeError("Не найден ffmpeg.exe / ffprobe.exe (для Portable SE укажи --se-dir).")
-        streams = probe_audio_streams(ffprobe, video)
-        for track_num, _ in state.tracks:
-            if track_num > len(streams):
-                raise RuntimeError(
-                    f"Запрошена дорожка {track_num}, но в файле только {len(streams)} аудиодорожек."
-                )
+        streams = probe_audio_streams(ffprobe, media)
+        if not streams:
+            raise RuntimeError("В файле не найдено ни одной аудиодорожки.")
+        if not state.tracks_explicit and len(streams) == 1:
+            active_tracks = [(1, DEFAULT_OTHER_NAME)]
+            active_diarize = [1] if state.diarize_tracks else []
+            print(CYAN("Обнаружена 1 аудиодорожка — автоматически выбрана дорожка 1.\n"))
+        else:
+            for track_num, _ in active_tracks:
+                if track_num > len(streams):
+                    raise RuntimeError(
+                        f"Запрошена дорожка {track_num}, но в файле только {len(streams)} аудиодорожек. "
+                        f"Проверь список (--list-tracks или пункт A в меню) и выбери нужные в пункте 4 / --tracks."
+                    )
 
     if not skip_asr:
         if not crispasr:
@@ -584,22 +637,21 @@ def run_pipeline(state: JobState, dry_run: bool = False, skip_asr_override: bool
         if not model:
             raise RuntimeError("Не найдена модель GigaAM .gguf (укажи --model или --se-dir).")
 
-    # Если очистка включена и пользователь не задал свою work_dir — всё крутится в %TEMP% и исчезает само
     use_auto_temp = state.clean_work and state.work_dir is None and not skip_extract and not skip_asr
     display_work = (
-        Path(tempfile.gettempdir()) / "obs_asr_temp (автоудаление)"
+        Path(tempfile.gettempdir()) / "asr_temp (автоудаление)"
         if use_auto_temp
-        else (state.work_dir.expanduser() if state.work_dir else video.parent / f"{video.stem}_work").resolve()
+        else (state.work_dir.expanduser() if state.work_dir else media.parent / f"{media.stem}_work").resolve()
     )
 
     print(BOLD("=== Запуск пайплайна ==="))
-    print(f"Видео:       {video}")
+    print(f"Файл:        {media}")
     print(f"Рабочая:     {display_work}")
     print(f"Результат:   {out_txt}")
-    print(f"Дорожки:     {', '.join(f'{n}={name}' for n, name in state.tracks)}")
-    if state.diarize_tracks:
+    print(f"Дорожки:     {', '.join(f'{n}={name}' for n, name in active_tracks)}")
+    if active_diarize:
         extra = f", спикеров: {state.num_speakers}" if (state.diarize_method == "foxnose" and state.num_speakers) else ""
-        print(f"Диаризация:  дорожки {state.diarize_tracks} ({state.diarize_method}{extra})")
+        print(f"Диаризация:  дорожки {active_diarize} ({state.diarize_method}{extra})")
     if not skip_asr:
         print(f"Модель:      {model.name}")
     print(f"Очистка:     {'ДА (останется только .txt)' if (state.clean_work and not skip_asr) else 'НЕТ (.srt сохраняются)'}")
@@ -608,30 +660,30 @@ def run_pipeline(state: JobState, dry_run: bool = False, skip_asr_override: bool
     if use_auto_temp:
         if dry_run:
             _execute_steps(
-                state, video, Path(tempfile.gettempdir()) / "obs_asr_temp",
+                state, active_tracks, active_diarize, media,
+                Path(tempfile.gettempdir()) / "asr_temp",
                 out_txt, out_srt, se_dirs, ffmpeg, crispasr, model,
                 skip_extract=skip_extract, skip_asr=skip_asr, dry_run=True,
             )
             return
-        with tempfile.TemporaryDirectory(prefix="obs_asr_", ignore_cleanup_errors=True) as tmp_str:
+        with tempfile.TemporaryDirectory(prefix="asr_", ignore_cleanup_errors=True) as tmp_str:
             _execute_steps(
-                state, video, Path(tmp_str),
-                out_txt, out_srt, se_dirs, ffmpeg, crispasr, model,
+                state, active_tracks, active_diarize, media,
+                Path(tmp_str), out_txt, out_srt, se_dirs, ffmpeg, crispasr, model,
                 skip_extract=skip_extract, skip_asr=skip_asr, dry_run=False,
             )
         print(DIM("Все временные файлы и папка очищены."))
         return
 
-    # Явная work_dir или режим --keep-work / --skip-extract / --skip-asr
-    work_dir = (state.work_dir.expanduser() if state.work_dir else video.parent / f"{video.stem}_work").resolve()
+    work_dir = (state.work_dir.expanduser() if state.work_dir else media.parent / f"{media.stem}_work").resolve()
     created_work_dir = False
     if not dry_run and not skip_asr:
         created_work_dir = not work_dir.exists()
         work_dir.mkdir(parents=True, exist_ok=True)
 
     wav_paths, srt_paths = _execute_steps(
-        state, video, work_dir,
-        out_txt, out_srt, se_dirs, ffmpeg, crispasr, model,
+        state, active_tracks, active_diarize, media,
+        work_dir, out_txt, out_srt, se_dirs, ffmpeg, crispasr, model,
         skip_extract=skip_extract, skip_asr=skip_asr, dry_run=dry_run,
     )
     if dry_run:
@@ -661,18 +713,24 @@ def run_pipeline(state: JobState, dry_run: bool = False, skip_asr_override: bool
         print(DIM("Временные .wav удалены (лёгкие .srt оставлены в рабочей папке)."))
 
 
-def prompt_video(state: JobState) -> None:
+def prompt_media(state: JobState) -> None:
     while True:
-        print(BOLD("\nПеретащи .mkv файл прямо в это окно и нажми Enter"))
+        print(BOLD("\nПеретащи видео- или аудиофайл прямо в это окно и нажми Enter"))
         print(DIM("(пустой Enter, M или Ctrl+C — вернуться в главное меню)"))
         raw = ask("> ")
         if not raw:
             return
         p = clean_dragged_path(raw)
-        if not p.is_file():
+        if not p.exists():
             print(RED(f"Файл не найден: {p}"))
             continue
-        state.video = p.resolve()
+        if p.is_dir():
+            print(RED(f"Указана папка вместо файла: {p}"))
+            continue
+        if not is_supported_media(p, allow_any_ext=state.allow_any_ext):
+            print(RED(format_unsupported_ext_msg(p)))
+            continue
+        state.media = p.resolve()
         state.last_output = None
         state.cached_streams_for = None
         state.cached_streams = []
@@ -680,16 +738,16 @@ def prompt_video(state: JobState) -> None:
 
 
 def refresh_streams_cache(state: JobState, ffprobe: Path | None) -> None:
-    if not state.video or not ffprobe or not state.video.is_file():
+    if not state.media or not ffprobe or not state.media.is_file():
         return
-    if state.cached_streams_for == state.video:
+    if state.cached_streams_for == state.media:
         return
     try:
-        state.cached_streams = probe_audio_streams(ffprobe, state.video)
-        state.cached_streams_for = state.video
+        state.cached_streams = probe_audio_streams(ffprobe, state.media)
+        state.cached_streams_for = state.media
     except Exception:
         state.cached_streams = []
-        state.cached_streams_for = state.video
+        state.cached_streams_for = state.media
 
 
 def configure_tracks_interactive(state: JobState, ffprobe: Path | None) -> None:
@@ -697,14 +755,14 @@ def configure_tracks_interactive(state: JobState, ffprobe: Path | None) -> None:
     print(BOLD(":: РУЧНАЯ НАСТРОЙКА ДОРОЖЕК И СПИКЕРОВ"))
     print(DIM("   (Enter = оставить текущее | M или Ctrl+C = отмена и в главное меню)\n"))
 
-    if state.video and ffprobe:
+    if state.media and ffprobe:
         refresh_streams_cache(state, ffprobe)
         if state.cached_streams:
-            print_streams(state.cached_streams, state.video.name)
+            print_streams(state.cached_streams, state.media.name)
             print()
 
     default_nums = ",".join(str(n) for n, _ in state.tracks)
-    raw_nums = ask(f"Номера дорожек OBS через запятую [{default_nums}]: ")
+    raw_nums = ask(f"Номера дорожек через запятую [{default_nums}]: ")
     if not raw_nums:
         nums = [n for n, _ in state.tracks]
     else:
@@ -768,25 +826,25 @@ def configure_tracks_interactive(state: JobState, ffprobe: Path | None) -> None:
     elif raw_wd:
         new_work_dir = clean_dragged_path(raw_wd)
 
-    # Применяем атомарно только после успешного завершения всех шагов
     state.tracks = new_tracks
+    state.tracks_explicit = True
     state.diarize_tracks = new_diar
     state.diarize_method = new_method
     state.num_speakers = new_num_sp
     state.work_dir = new_work_dir
 
 
-def run_interactive(state: JobState) -> int:
-    set_title(f"OBS -> TRANSCRIPT v{VERSION}")
-    if state.video is None:
+def run_interactive(state: JobState, initial_notice: str = "") -> int:
+    set_title(f"ASR v{VERSION}")
+    notice = initial_notice
+    if state.media is None and not initial_notice:
         clear_screen()
-        print(BOLD(f"  OBS -> TRANSCRIPT v{VERSION}"))
+        print(BOLD(f"  ASR v{VERSION} — Automatic Speech Recognition"))
         try:
-            prompt_video(state)
+            prompt_media(state)
         except BackToMenu:
             pass
 
-    notice = ""
     while True:
         _, ffmpeg, ffprobe, crispasr, model = resolve_tools(state)
         refresh_streams_cache(state, ffprobe)
@@ -797,22 +855,26 @@ def run_interactive(state: JobState) -> int:
         status_md = GREEN(model.name) if model else RED("[НЕТ]")
 
         print(CYAN("=" * 68))
-        print(BOLD(f"  OBS -> TRANSCRIPT MANAGER v{VERSION}   (CrispASR / GigaAM)"))
+        print(BOLD(f"  ASR v{VERSION} — Automatic Speech Recognition   (CrispASR / GigaAM)"))
         print(CYAN("=" * 68))
-        if state.video:
+        if state.media:
             n_tr = f"  ({len(state.cached_streams)} аудиодорож.)" if state.cached_streams else ""
-            print(f"  Файл:        {BOLD(str(state.video))}{DIM(n_tr)}")
+            print(f"  Файл:        {BOLD(str(state.media))}{DIM(n_tr)}")
         else:
-            print(f"  Файл:        {YELLOW('не выбран (нажми C и перетащи .mkv)')}")
+            print(f"  Файл:        {YELLOW('не выбран (нажми C и перетащи медиафайл)')}")
         print(f"  Инструменты: ffmpeg {status_ff} | crispasr {status_cr}")
         print(f"  Модель:      {status_md}")
-        tracks_str = ", ".join(
-            f"{n}={name}" + (YELLOW(" [диар.]") if n in state.diarize_tracks else "")
-            for n, name in state.tracks
-        )
+        if not state.tracks_explicit and len(state.cached_streams) == 1:
+            tracks_str = f"1={DEFAULT_OTHER_NAME}" + (YELLOW(" [диар.]") if state.diarize_tracks else "") + DIM(" (авто)")
+        else:
+            tracks_str = ", ".join(
+                f"{n}={name}" + (YELLOW(" [диар.]") if n in state.diarize_tracks else "")
+                for n, name in state.tracks
+            )
         print(f"  Спикеры:     {tracks_str}")
         if notice:
-            print(YELLOW(f"  >> {notice}"))
+            for line in notice.splitlines():
+                print(YELLOW(f"  >> {line}"))
             notice = ""
         print(DIM("-" * 68))
 
@@ -828,8 +890,8 @@ def run_interactive(state: JobState) -> int:
         print(f"  {BOLD(GREEN('1.'))} Запустить расшифровку")
         print()
         print(DIM("  :: СПИКЕРЫ И ДОРОЖКИ"))
-        print(f"  2. Пресет 1x1 созвон           {DIM(f'(дорожки 2={DEFAULT_MY_NAME}, 3=имя)')}")
-        print(f"  3. Пресет групповой созвон     {DIM('(дорожка 3 + диаризация)')}")
+        print(f"  2. Пресет 1x1 (2 дорожки)      {DIM('(дорожка 2 и 3, без диаризации)')}")
+        print(f"  3. Пресет групповой            {DIM('(с диаризацией спикеров)')}")
         print("  4. Настроить дорожки / имена / кол-во спикеров вручную")
         print()
         print(DIM("  :: ОПЦИИ"))
@@ -840,12 +902,12 @@ def run_interactive(state: JobState) -> int:
         print(f"  9. Метод диаризации            {CYAN(f'[{diar_info}]')}")
         print()
         print(DIM("  :: УТИЛИТЫ И СПРАВКА"))
-        print("  A. Показать дорожки .mkv (ffprobe)")
+        print("  A. Показать аудиодорожки файла (ffprobe)")
         print(f"  B. Пересобрать .txt из .srt    {DIM('(нужен пункт 8 = ВЫКЛ)')}")
-        print("  C. Выбрать / сменить файл (.mkv)")
+        print("  C. Выбрать / сменить медиафайл")
         print("  D. Показать точную CLI-команду (dry-run)")
         print("  E. Открыть папку с результатом")
-        print("  H. Справка / README (все флаги CLI)")
+        print("  H. Справка / README (форматы и все флаги CLI)")
         print("  0. Выход")
         print(CYAN("=" * 68))
 
@@ -864,9 +926,9 @@ def run_interactive(state: JobState) -> int:
             elif choice in ("", "m"):
                 continue
             elif choice == "1":
-                if not state.video:
-                    prompt_video(state)
-                    if not state.video:
+                if not state.media:
+                    prompt_media(state)
+                    if not state.media:
                         continue
                 clear_screen()
                 try:
@@ -878,24 +940,40 @@ def run_interactive(state: JobState) -> int:
                     print(RED(f"\nОШИБКА: {exc}"))
                 pause_to_menu()
             elif choice == "2":
-                cur_other = next((name for n, name in state.tracks if n == 3), DEFAULT_OTHER_NAME)
+                if len(state.cached_streams) == 1:
+                    notice = "В файле 1 аудиодорожка — для разделения спикеров выбери пункт 3 (диаризация) или 4."
+                    continue
                 print(DIM("  (Enter = оставить, M / Ctrl+C = в главное меню)"))
-                other = ask(f"  Имя собеседника на дорожке 3 [{cur_other}]: ") or cur_other
-                state.tracks = [(2, DEFAULT_MY_NAME), (3, other)]
+                cur_me = next((name for n, name in state.tracks if n == 2), DEFAULT_MY_NAME)
+                cur_other = next((name for n, name in state.tracks if n == 3), DEFAULT_OTHER_NAME)
+                me = ask(f"  Имя для дорожки 2 [{cur_me}]: ") or cur_me
+                other = ask(f"  Имя для дорожки 3 [{cur_other}]: ") or cur_other
+                state.tracks = [(2, me), (3, other)]
+                state.tracks_explicit = True
                 state.diarize_tracks = []
             elif choice == "3":
-                cur_grp = next((name for n, name in state.tracks if n == 3), DEFAULT_GROUP_NAME)
-                if cur_grp == DEFAULT_OTHER_NAME:
-                    cur_grp = DEFAULT_GROUP_NAME
                 print(DIM("  (Enter = оставить, M / Ctrl+C = в главное меню)"))
-                grp = ask(f"  Базовое имя для дорожки 3 [{cur_grp}]: ") or cur_grp
+                if len(state.cached_streams) == 1:
+                    grp = ask(f"  Базовое имя для дорожки 1 [{DEFAULT_GROUP_NAME}]: ") or DEFAULT_GROUP_NAME
+                    new_tracks = [(1, grp)]
+                    new_diar = [1]
+                else:
+                    cur_me = next((name for n, name in state.tracks if n == 2), DEFAULT_MY_NAME)
+                    cur_grp = next((name for n, name in state.tracks if n == 3), DEFAULT_GROUP_NAME)
+                    if cur_grp == DEFAULT_OTHER_NAME:
+                        cur_grp = DEFAULT_GROUP_NAME
+                    me = ask(f"  Имя для дорожки 2 [{cur_me}]: ") or cur_me
+                    grp = ask(f"  Базовое имя для дорожки 3 [{cur_grp}]: ") or cur_grp
+                    new_tracks = [(2, me), (3, grp)]
+                    new_diar = [3]
                 new_num_sp = state.num_speakers
                 if state.diarize_method == "foxnose":
-                    sp_raw = ask("  Сколько спикеров на дорожке 3 (0/Enter = авто): ")
+                    sp_raw = ask("  Сколько спикеров на диаризуемой дорожке (0/Enter = авто): ")
                     if sp_raw.isdigit():
                         new_num_sp = int(sp_raw) or None
-                state.tracks = [(2, DEFAULT_MY_NAME), (3, grp)]
-                state.diarize_tracks = [3]
+                state.tracks = new_tracks
+                state.tracks_explicit = True
+                state.diarize_tracks = new_diar
                 state.num_speakers = new_num_sp
             elif choice == "4":
                 configure_tracks_interactive(state, ffprobe)
@@ -920,16 +998,16 @@ def run_interactive(state: JobState) -> int:
                     state.num_speakers = None
             elif choice == "a":
                 clear_screen()
-                if not state.video:
+                if not state.media:
                     print(YELLOW("Сначала выбери файл (пункт C)."))
                 elif not ffprobe:
                     print(RED("ffprobe.exe не найден."))
                 else:
                     try:
-                        streams = probe_audio_streams(ffprobe, state.video)
+                        streams = probe_audio_streams(ffprobe, state.media)
                         state.cached_streams = streams
-                        state.cached_streams_for = state.video
-                        print_streams(streams, state.video.name)
+                        state.cached_streams_for = state.media
+                        print_streams(streams, state.media.name)
                     except Exception as exc:
                         print(RED(f"ОШИБКА: {exc}"))
                 pause_to_menu()
@@ -944,20 +1022,20 @@ def run_interactive(state: JobState) -> int:
                     print(RED(f"\nОШИБКА: {exc}"))
                 pause_to_menu()
             elif choice == "c":
-                prompt_video(state)
+                prompt_media(state)
             elif choice == "d":
                 clear_screen()
                 print(BOLD("Эквивалентная CLI-команда:\n"))
                 print(CYAN(build_cli_preview(state)))
                 print()
-                if state.video:
+                if state.media:
                     try:
                         run_pipeline(state, dry_run=True)
                     except Exception as exc:
                         print(RED(f"\nОШИБКА: {exc}"))
                 pause_to_menu()
             elif choice == "e":
-                target = state.last_output or state.video
+                target = state.last_output or state.media
                 if target and target.exists():
                     if os.name == "nt":
                         subprocess.Popen(["explorer", "/select,", str(target)])
@@ -977,15 +1055,13 @@ def run_interactive(state: JobState) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="OBS .mkv -> WAV (16 kHz mono) -> CrispASR (GigaAM-v4) -> _transcript.txt",
+        description=f"ASR v{VERSION} — локальная расшифровка видео и аудио (CrispASR / GigaAM-v4)",
         epilog=README_TEXT,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("video", nargs="?", type=Path, help="Путь к записи OBS (.mkv/.mp4/...)")
-    parser.add_argument(
-        "--tracks", nargs="+", type=parse_track_spec,
-        default=[(2, DEFAULT_MY_NAME), (3, DEFAULT_OTHER_NAME)],
-    )
+    parser.add_argument("media", nargs="?", type=Path, help="Путь к видео- или аудиофайлу")
+    parser.add_argument("--version", action="version", version=f"ASR {VERSION}")
+    parser.add_argument("--tracks", nargs="+", type=parse_track_spec, default=None)
     parser.add_argument("--diarize-tracks", nargs="*", type=int, default=[])
     parser.add_argument("--diarize-method", choices=["sortformer", "foxnose"], default="sortformer")
     parser.add_argument("--num-speakers", type=int, default=None)
@@ -1001,6 +1077,7 @@ def build_parser() -> argparse.ArgumentParser:
     clean_group.add_argument("--clean-work", action="store_true", help="Очищать всё временное (по умолчанию)")
     clean_group.add_argument("--keep-work", action="store_true", help="Сохранять _work\\trackN.srt")
     parser.add_argument("--keep-wav", action="store_true", help="Сохранять также .wav (включает --keep-work)")
+    parser.add_argument("--allow-any-ext", action="store_true", help="Не проверять расширение файла")
     parser.add_argument("--write-srt", action="store_true")
     parser.add_argument("--no-times", action="store_true")
     parser.add_argument("--no-merge", action="store_true")
@@ -1020,8 +1097,12 @@ def main() -> int:
 
     if len(argv) == 1 and not argv[0].startswith("-"):
         candidate = clean_dragged_path(argv[0])
-        if candidate.is_file():
-            return run_interactive(JobState(video=candidate.resolve()))
+        if candidate.exists():
+            if candidate.is_dir():
+                return run_interactive(JobState(), initial_notice=f"Указана папка вместо файла: {candidate}")
+            if is_supported_media(candidate):
+                return run_interactive(JobState(media=candidate.resolve()))
+            return run_interactive(JobState(), initial_notice=format_unsupported_ext_msg(candidate))
 
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1033,9 +1114,13 @@ def main() -> int:
     else:
         clean_work = DEFAULT_CLEAN_WORK
 
+    tracks_explicit = args.tracks is not None
+    tracks = args.tracks if tracks_explicit else [(2, DEFAULT_MY_NAME), (3, DEFAULT_OTHER_NAME)]
+
     state = JobState(
-        video=args.video.expanduser().resolve() if args.video else None,
-        tracks=args.tracks,
+        media=args.media.expanduser().resolve() if args.media else None,
+        tracks=tracks,
+        tracks_explicit=tracks_explicit,
         diarize_tracks=args.diarize_tracks,
         diarize_method=args.diarize_method,
         num_speakers=args.num_speakers,
@@ -1052,20 +1137,23 @@ def main() -> int:
         no_times=args.no_times,
         no_merge=args.no_merge,
         keep_wav=args.keep_wav,
+        allow_any_ext=args.allow_any_ext,
         skip_extract=args.skip_extract,
         skip_asr=args.skip_asr,
     )
 
     if args.list_tracks:
-        if not state.video or not state.video.is_file():
-            raise RuntimeError(f"Файл не найден: {state.video}")
+        if not state.media or not state.media.exists():
+            raise RuntimeError(f"Файл не найден: {state.media}")
+        if not is_supported_media(state.media, allow_any_ext=state.allow_any_ext):
+            raise RuntimeError(format_unsupported_ext_msg(state.media))
         _, _, ffprobe, _, _ = resolve_tools(state)
         if not ffprobe:
             raise RuntimeError("ffprobe.exe не найден.")
-        print_streams(probe_audio_streams(ffprobe, state.video), state.video.name)
+        print_streams(probe_audio_streams(ffprobe, state.media), state.media.name)
         return 0
 
-    if not state.video and not (state.skip_asr and state.work_dir):
+    if not state.media and not (state.skip_asr and state.work_dir):
         return run_interactive(state)
 
     run_pipeline(state, dry_run=args.dry_run)

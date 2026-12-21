@@ -1,8 +1,16 @@
 *.mkv
 *.mp4
 *.mov
+*.webm
+*.avi
 *.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.opus
 *.srt
 *_transcript.txt
 *_work/
+dist/
 __pycache__/

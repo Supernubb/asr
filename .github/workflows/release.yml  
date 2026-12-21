@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Package release assets
+        run: |
+          mkdir -p dist
+          cp asr.bat dist/asr.bat
+          zip -j "dist/asr-${{ github.ref_name }}-win.zip" asr.bat README.md LICENSE CHANGELOG.md
+          (cd dist && sha256sum "asr.bat" "asr-${{ github.ref_name }}-win.zip" > SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            dist/asr.bat
+            dist/asr-${{ github.ref_name }}-win.zip
+            dist/SHA256SUMS.txt
