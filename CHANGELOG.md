@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-21
+
+Работа без системного FFmpeg и без `ffprobe.exe` — достаточно только `ffmpeg.exe` из Subtitle Edit 5.
+
+### Fixed
+- Убрана жёсткая зависимость от `ffprobe.exe`: при его отсутствии список аудиодорожек, кодек, частота и `title` читаются напрямую через `ffmpeg -hide_banner -i`.
+- Статус `ffmpeg [OK]` в меню теперь проверяет только наличие `ffmpeg.exe` (раньше без `ffprobe.exe` ошибочно показывало `[НЕТ]`).
+- Добавлено чтение пользовательского пути `General.FfmpegPath` из `Settings.json` Subtitle Edit 5 и автоматическая проверка `ffprobe.exe` рядом с найденным `ffmpeg.exe`.
+
 ## [1.0.1] - 2026-12-21
 
 Компактное интерактивное меню, которое целиком помещается в стандартное окно Windows Terminal без прокрутки.
@@ -29,6 +38,7 @@
 - Автоматическая очистка временных файлов через `%TEMP%` по умолчанию (на выходе только `.txt`) и опция `--keep-work` для мгновенной пересборки имён (`--skip-asr`).
 - Флаг `--version` и встроенный README (`H` / `-h`).
 
-[Unreleased]: https://github.com/Supernubb/asr/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Supernubb/asr/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Supernubb/asr/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Supernubb/asr/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Supernubb/asr/releases/tag/v1.0.0

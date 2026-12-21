@@ -23,6 +23,7 @@
   * групповые записи → диаризация через **NVIDIA Sortformer** (до 8 спикеров, overlap-aware) или **FoxNose** (WeSpeaker + кластеризация).
 * **Чистота на диске:** по умолчанию все временные `.wav` и `.srt` создаются в системном `%TEMP%` и автоматически удаляются (даже при ошибке или `Ctrl+C`). Рядом с исходником остаётся **строго 1 файл: `<имя>_transcript.txt`**.
 * **Всё в 1 файле (`asr.bat`):** полиглот Batch + Python — нативный Drag-and-Drop в Windows, интерактивное меню по цифрам (с возвратом назад `M` / `Ctrl+C` из любого шага), полноценный CLI и встроенный README (`H` / `-h`).
+* **Компактное интерактивное меню на 25 строк** — целиком помещается в стандартное окно Windows Terminal 120×30.
 
 ---
 
@@ -31,11 +32,11 @@
 ### Требования
 1. **Windows 10 / 11**
 2. **Python 3.10+** (`python --version`)
-3. **[Subtitle Edit 5](https://github.com/SubtitleEdit/subtitleedit)** (установочная или Portable-версия), где один раз скачаны `FFmpeg`, движок **`Crisp ASR`** и модель **`gigaam-v4-e2e-rnnt-q8_0.gguf`** (`Video → Speech to text…`).  
+3. **[Subtitle Edit 5](https://github.com/SubtitleEdit/subtitleedit)** (установочная или Portable-версия), где один раз скачаны `FFmpeg`(SE 5 предлагает скачать при первом открытии видео; нужен только `ffmpeg.exe`, `ffprobe.exe` — **опционально**: при его отсутствии дорожки читаются напрямую через `ffmpeg -i`, также подхватывается `General.FfmpegPath` из `Settings.json`), движок **`Crisp ASR`** и модель **`gigaam-v4-e2e-rnnt-q8_0.gguf`** (`Video → Speech to text…`).  
    *(Никаких `pip install`, Conda, PyTorch или отдельного CUDA Toolkit не нужно.)*
 
 ### Скачивание
-Скачайте `asr.bat` (или архив `asr-v1.0.0-win.zip` и проверьте хеш по `SHA256SUMS.txt`) со страницы **[Releases](https://github.com/Supernubb/asr/releases/latest)**.
+Скачайте `asr.bat` (или архив `asr-vX.Y.Z-win.zip` и проверьте хеш по `SHA256SUMS.txt`) со страницы **[Releases](https://github.com/Supernubb/asr/releases/latest)**.
 
 ### Запуск
 * **Двойной клик** по `asr.bat` → откроется меню, перетащите файл в окно консоли.
@@ -49,7 +50,7 @@
 ```text
 Видео / Аудио файл
    │
-   ├─► [1/3] ffprobe / ffmpeg ──► WAV (16 kHz, mono, pcm_s16le) в %TEMP%
+   ├─► [1/3] ffmpeg (ffprobe — опц.) ──► WAV (16 kHz, mono, pcm_s16le) в %TEMP%
    │
    ├─► [2/3] crispasr.exe     ──► GigaAM-v4 GGUF (+ опц. Sortformer / FoxNose) ──► trackN.srt
    │
@@ -80,7 +81,7 @@
 | **`7`** | Дополнительно сохранять общий `<имя>_merged.srt` |
 | **`8`** | Очищать `_work` и временные файлы *(по умолч. **ВКЛ** → только 1 `.txt`)* |
 | **`9`** | Метод диаризации (`sortformer` ↔ `foxnose`) |
-| **`A`** | Показать аудиодорожки файла (`ffprobe`) |
+| **`A`** | Показать аудиодорожки файла (`ffprobe` / `ffmpeg`) |
 | **`B`** | Пересобрать `.txt` из готовых `trackN.srt` *(требует пункт `8 = ВЫКЛ`)* |
 | **`C`** | Выбрать / сменить медиафайл |
 | **`D`** | Показать эквивалентную CLI-команду и `dry-run` |
@@ -137,7 +138,7 @@ asr.bat --version
 | `--no-times` | выкл | Убрать таймкоды `[HH:MM:SS]` из `.txt` |
 | `--no-merge` | выкл | Не склеивать подряд идущие фразы одного спикера |
 | `--allow-any-ext` | выкл | Отключить проверку расширения файла |
-| `--list-tracks` | выкл | Вывести список аудиодорожек (`ffprobe`) и выйти |
+| `--list-tracks` | выкл | Вывести список аудиодорожек (`ffprobe` / `ffmpeg`) и выйти |
 | `--dry-run` | выкл | Показать команды `ffmpeg`/`crispasr` без запуска |
 | `--skip-extract` | выкл | Пропустить `ffmpeg` |
 | `--skip-asr` | выкл | Пересобрать `.txt` из готовых `trackN.srt` |
@@ -146,7 +147,7 @@ asr.bat --version
 | `--model PATH` | автопоиск `gigaam-v4*` | Явный путь к `.gguf` модели |
 | `--crispasr PATH` | автопоиск | Явный путь к `crispasr.exe` |
 | `--ffmpeg PATH` | `PATH` / папка SE | Явный путь к `ffmpeg.exe` |
-| `--ffprobe PATH` | `PATH` / папка SE | Явный путь к `ffprobe.exe` |
+| `--ffprobe PATH` | автопоиск | Явный путь к `ffprobe.exe` *(опционально)* |
 | `--version` | — | Показать версию `asr.bat` |
 
 ---

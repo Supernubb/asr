@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # === КОНФИГУРАЦИЯ ПО УМОЛЧАНИЮ ===
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 DEFAULT_MY_NAME = "Спикер 1"
 DEFAULT_OTHER_NAME = "Спикер 2"
 DEFAULT_GROUP_NAME = "Собеседники"
@@ -54,6 +54,7 @@ BACK_TOKENS = {"m", "back", "menu", "меню", "назад"}
 README_TEXT = f"""
 ASR v{VERSION} — Automatic Speech Recognition (1 файл: Launcher + Drag&Drop + Меню + CLI)
 Пайплайн: Видео/Аудио -> WAV (16 kHz mono) -> CrispASR (GigaAM-v4) -> _transcript.txt
+Достаточно ffmpeg.exe из Subtitle Edit 5 (ffprobe.exe — опционально).
 
 ПОДДЕРЖИВАЕМЫЕ ФОРМАТЫ:
   Видео: {', '.join(sorted(VIDEO_EXTS))}
@@ -87,7 +88,7 @@ ASR v{VERSION} — Automatic Speech Recognition (1 файл: Launcher + Drag&Dro
   --no-times            Убрать таймкоды [HH:MM:SS] из .txt
   --no-merge            Не склеивать подряд идущие фразы одного спикера
   --allow-any-ext       Разрешить любое расширение файла (передать напрямую в FFmpeg)
-  --list-tracks         Показать аудиодорожки файла (ffprobe) и выйти
+  --list-tracks         Показать аудиодорожки файла (ffprobe / ffmpeg) и выйти
   --dry-run             Показать команды ffmpeg/crispasr без запуска
   --skip-extract        Пропустить ffmpeg (взять готовые trackN.wav)
   --skip-asr            Пересобрать .txt из готовых trackN.srt (нужен предыдущий --keep-work)
@@ -96,7 +97,7 @@ ASR v{VERSION} — Automatic Speech Recognition (1 файл: Launcher + Drag&Dro
   --model PATH          Явный путь к .gguf модели
   --crispasr PATH       Явный путь к crispasr.exe
   --ffmpeg PATH         Явный путь к ffmpeg.exe
-  --ffprobe PATH        Явный путь к ffprobe.exe
+  --ffprobe PATH        Явный путь к ffprobe.exe (опционально)
   --version             Показать версию и выйти
 
 НАВИГАЦИЯ В МЕНЮ:
@@ -143,6 +144,10 @@ TIME_RE = re.compile(
     r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})"
 )
 SPEAKER_TAG_RE = re.compile(r"^\(\s*speaker\s+(\d+)\s*\)\s*", re.IGNORECASE)
+FFMPEG_STREAM_RE = re.compile(
+    r"^\s*Stream\s+#\d+:(\d+)(?:\[[^\]]+\])?(?:\([^)]*\))?:\s*([A-Za-z]+):\s*(.+)$"
+)
+FFMPEG_TITLE_RE = re.compile(r"^\s*title\s*:\s*(.+)$", re.IGNORECASE)
 
 
 class BackToMenu(Exception):
@@ -277,6 +282,23 @@ def find_exe(name: str, se_dirs: list[Path]) -> Path | None:
     if on_path:
         return Path(on_path)
     filename = f"{name}.exe" if os.name == "nt" else name
+    if name == "ffmpeg":
+        for d in se_dirs:
+            settings_json = d / "Settings.json"
+            if settings_json.is_file():
+                try:
+                    data = json.loads(settings_json.read_text(encoding="utf-8-sig"))
+                    general = data.get("General")
+                    raw_path = (general.get("FfmpegPath") if isinstance(general, dict) else None) or data.get("FfmpegPath")
+                    if isinstance(raw_path, str) and raw_path.strip():
+                        p = Path(raw_path.strip()).expanduser()
+                        if p.is_file():
+                            return p
+                        candidate = p / filename
+                        if candidate.is_file():
+                            return candidate
+                except Exception:
+                    pass
     for d in se_dirs:
         direct = d / "ffmpeg" / filename
         if direct.is_file():
@@ -323,6 +345,10 @@ def resolve_tools(state: JobState) -> tuple[list[Path], Path | None, Path | None
     se_dirs = find_se_dirs(state.se_dir)
     ffmpeg = Path(state.ffmpeg_arg).expanduser() if state.ffmpeg_arg else find_exe("ffmpeg", se_dirs)
     ffprobe = Path(state.ffprobe_arg).expanduser() if state.ffprobe_arg else find_exe("ffprobe", se_dirs)
+    if not ffprobe and ffmpeg:
+        sibling = ffmpeg.parent / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+        if sibling.is_file():
+            ffprobe = sibling
     crispasr = Path(state.crispasr_arg).expanduser() if state.crispasr_arg else find_exe("crispasr", se_dirs)
     model = find_model(se_dirs, state.model_arg)
     return se_dirs, ffmpeg, ffprobe, crispasr, model
@@ -359,19 +385,62 @@ def run_cmd(cmd: list[str], cwd: Path | None = None, dry_run: bool = False) -> N
         raise RuntimeError(f"Команда завершилась с кодом {proc.returncode}")
 
 
-def probe_audio_streams(ffprobe: Path, media: Path) -> list[dict]:
-    cmd = [
-        str(ffprobe),
-        "-v", "error",
-        "-select_streams", "a",
-        "-show_entries", "stream=index,codec_name,channels,sample_rate:stream_tags=title",
-        "-of", "json",
-        str(media),
-    ]
+def probe_audio_streams(ffprobe: Path | None, ffmpeg: Path | None, media: Path) -> list[dict]:
+    if ffprobe and ffprobe.is_file():
+        cmd = [
+            str(ffprobe),
+            "-v", "error",
+            "-select_streams", "a",
+            "-show_entries", "stream=index,codec_name,channels,sample_rate:stream_tags=title",
+            "-of", "json",
+            str(media),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffprobe ошибка: {proc.stderr.strip()}")
+        return (json.loads(proc.stdout or "{}")).get("streams", [])
+
+    if not ffmpeg or not ffmpeg.is_file():
+        raise RuntimeError("Не найден ffmpeg.exe (скачай FFmpeg в Subtitle Edit 5 или укажи --ffmpeg).")
+
+    # Без выходного файла ffmpeg возвращает код 1 — это норма, информация идёт в stderr
+    cmd = [str(ffmpeg), "-hide_banner", "-i", str(media)]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        raise RuntimeError(f"ffprobe ошибка: {proc.stderr.strip()}")
-    return (json.loads(proc.stdout or "{}")).get("streams", [])
+    stderr = proc.stderr or ""
+    if "Input #0" not in stderr:
+        raise RuntimeError(f"ffmpeg не смог прочитать файл:\n{stderr.strip()}")
+
+    streams: list[dict] = []
+    current_audio: dict | None = None
+    for line in stderr.splitlines():
+        if line.startswith("Output #") or line.startswith("At least one output"):
+            break
+        m = FFMPEG_STREAM_RE.match(line)
+        if m:
+            idx_str, kind, details = m.groups()
+            if kind == "Audio":
+                parts = [p.strip() for p in details.split(",")]
+                codec_name = parts[0].split()[0] if parts and parts[0] else "?"
+                hz_idx = next((i for i, p in enumerate(parts) if "Hz" in p), None)
+                sr_match = re.search(r"(\d+)\s*Hz", details)
+                sample_rate = sr_match.group(1) if sr_match else "?"
+                channels = parts[hz_idx + 1] if (hz_idx is not None and hz_idx + 1 < len(parts)) else "?"
+                current_audio = {
+                    "index": int(idx_str),
+                    "codec_name": codec_name,
+                    "channels": channels,
+                    "sample_rate": sample_rate,
+                    "tags": {},
+                }
+                streams.append(current_audio)
+            else:
+                current_audio = None
+            continue
+        if current_audio is not None:
+            tm = FFMPEG_TITLE_RE.match(line)
+            if tm and "title" not in current_audio["tags"]:
+                current_audio["tags"]["title"] = tm.group(1).strip()
+    return streams
 
 
 def print_streams(streams: list[dict], media_name: str) -> None:
@@ -614,9 +683,9 @@ def run_pipeline(state: JobState, dry_run: bool = False, skip_asr_override: bool
     active_diarize = list(state.diarize_tracks)
 
     if not skip_extract:
-        if not ffmpeg or not ffprobe:
-            raise RuntimeError("Не найден ffmpeg.exe / ffprobe.exe (для Portable SE укажи --se-dir).")
-        streams = probe_audio_streams(ffprobe, media)
+        if not ffmpeg:
+            raise RuntimeError("Не найден ffmpeg.exe (для Portable SE укажи --se-dir или --ffmpeg).")
+        streams = probe_audio_streams(ffprobe, ffmpeg, media)
         if not streams:
             raise RuntimeError("В файле не найдено ни одной аудиодорожки.")
         if not state.tracks_explicit and len(streams) == 1:
@@ -737,26 +806,26 @@ def prompt_media(state: JobState) -> None:
         return
 
 
-def refresh_streams_cache(state: JobState, ffprobe: Path | None) -> None:
-    if not state.media or not ffprobe or not state.media.is_file():
+def refresh_streams_cache(state: JobState, ffprobe: Path | None, ffmpeg: Path | None) -> None:
+    if not state.media or (not ffprobe and not ffmpeg) or not state.media.is_file():
         return
     if state.cached_streams_for == state.media:
         return
     try:
-        state.cached_streams = probe_audio_streams(ffprobe, state.media)
+        state.cached_streams = probe_audio_streams(ffprobe, ffmpeg, state.media)
         state.cached_streams_for = state.media
     except Exception:
         state.cached_streams = []
         state.cached_streams_for = state.media
 
 
-def configure_tracks_interactive(state: JobState, ffprobe: Path | None) -> None:
+def configure_tracks_interactive(state: JobState, ffprobe: Path | None, ffmpeg: Path | None) -> None:
     clear_screen()
     print(BOLD(":: РУЧНАЯ НАСТРОЙКА ДОРОЖЕК И СПИКЕРОВ"))
     print(DIM("   (Enter = оставить текущее | M или Ctrl+C = отмена и в главное меню)\n"))
 
-    if state.media and ffprobe:
-        refresh_streams_cache(state, ffprobe)
+    if state.media and (ffprobe or ffmpeg):
+        refresh_streams_cache(state, ffprobe, ffmpeg)
         if state.cached_streams:
             print_streams(state.cached_streams, state.media.name)
             print()
@@ -847,10 +916,10 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
 
     while True:
         _, ffmpeg, ffprobe, crispasr, model = resolve_tools(state)
-        refresh_streams_cache(state, ffprobe)
+        refresh_streams_cache(state, ffprobe, ffmpeg)
         clear_screen()
 
-        status_ff = GREEN("[OK]") if (ffmpeg and ffprobe) else RED("[НЕТ]")
+        status_ff = GREEN("[OK]") if ffmpeg else RED("[НЕТ]")
         status_cr = GREEN("[OK]") if crispasr else RED("[НЕТ]")
         status_md = GREEN(model.name) if model else RED("[НЕТ]")
 
@@ -898,9 +967,9 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
         print(f"  8. Очищать _work и врем. файлы {flag_on if state.clean_work else flag_off}{clean_hint}")
         print(f"  9. Метод диаризации            {CYAN(f'[{diar_info}]')}")
         print(DIM("  :: УТИЛИТЫ И СПРАВКА"))
-        print(f"  A. Дорожки файла (ffprobe)     D. CLI-команда и dry-run")
+        print("  A. Дорожки файла (инфо)        D. CLI-команда и dry-run")
         print(f"  B. Пересобрать .txt {DIM('(8=ВЫКЛ)')}   E. Открыть папку с результатом")
-        print(f"  C. Выбрать / сменить файл      H. Справка / README (флаги CLI)")
+        print("  C. Выбрать / сменить файл      H. Справка / README (флаги CLI)")
         print("  0. Выход")
         print(CYAN("=" * 74))
 
@@ -969,7 +1038,7 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
                 state.diarize_tracks = new_diar
                 state.num_speakers = new_num_sp
             elif choice == "4":
-                configure_tracks_interactive(state, ffprobe)
+                configure_tracks_interactive(state, ffprobe, ffmpeg)
             elif choice == "5":
                 state.no_times = not state.no_times
             elif choice == "6":
@@ -993,11 +1062,11 @@ def run_interactive(state: JobState, initial_notice: str = "") -> int:
                 clear_screen()
                 if not state.media:
                     print(YELLOW("Сначала выбери файл (пункт C)."))
-                elif not ffprobe:
-                    print(RED("ffprobe.exe не найден."))
+                elif not ffprobe and not ffmpeg:
+                    print(RED("ffmpeg.exe / ffprobe.exe не найдены."))
                 else:
                     try:
-                        streams = probe_audio_streams(ffprobe, state.media)
+                        streams = probe_audio_streams(ffprobe, ffmpeg, state.media)
                         state.cached_streams = streams
                         state.cached_streams_for = state.media
                         print_streams(streams, state.media.name)
@@ -1140,10 +1209,10 @@ def main() -> int:
             raise RuntimeError(f"Файл не найден: {state.media}")
         if not is_supported_media(state.media, allow_any_ext=state.allow_any_ext):
             raise RuntimeError(format_unsupported_ext_msg(state.media))
-        _, _, ffprobe, _, _ = resolve_tools(state)
-        if not ffprobe:
-            raise RuntimeError("ffprobe.exe не найден.")
-        print_streams(probe_audio_streams(ffprobe, state.media), state.media.name)
+        _, ffmpeg, ffprobe, _, _ = resolve_tools(state)
+        if not ffprobe and not ffmpeg:
+            raise RuntimeError("ffmpeg.exe / ffprobe.exe не найдены.")
+        print_streams(probe_audio_streams(ffprobe, ffmpeg, state.media), state.media.name)
         return 0
 
     if not state.media and not (state.skip_asr and state.work_dir):
